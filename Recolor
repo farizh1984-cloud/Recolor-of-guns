@@ -1,0 +1,967 @@
+-- MM2 / MMV Gun Texture Changer (Remade: Force Held Gun + Ghost + 16 Colors + UI Settings)
+if getgenv and getgenv().__MMV_GunTextureCleanup then
+	pcall(getgenv().__MMV_GunTextureCleanup)
+end
+
+local cloneref = cloneref or function(obj)
+	return obj
+end
+
+local Players = cloneref(game:GetService("Players"))
+local RunService = cloneref(game:GetService("RunService"))
+local Workspace = cloneref(game:GetService("Workspace"))
+local UserInputService = cloneref(game:GetService("UserInputService"))
+local CoreGui = cloneref(game:GetService("CoreGui"))
+
+local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
+
+local CONFIG = {
+	TargetMode = "Auto", -- "Auto" | "HeldOnly" | "AllTools"
+	AutoDetectGuns = true,
+	ToolNames = {
+		"Gun", "Revolver", "Luger", "Laser", "Blaster",
+		"Iceblaster", "Harvester", "Icepiercer", "Darkshot",
+		"Gingerscope", "Swirly Gun", "Corrupt", "Sakura", "Ocean",
+	},
+	ExcludeKnifeKeywords = { "knife", "blade", "sword", "scythe", "dagger", "axe", "katana", "cleaver" },
+	GunKeywords = {
+		"gun", "revolver", "luger", "laser", "blaster", "pistol", "rifle",
+		"harvester", "ice", "scope", "darkshot", "sakura", "ocean", "swirly", "gunmodel", "weapon",
+	},
+	WeaponDescKeywords = { "shoot", "fire", "gun", "reload", "bang", "bullet", "muzzle" },
+	AccentPartKeywords = { "trim", "sight", "neon", "crystal", "emitter", "core", "grip", "trigger", "accent" },
+	TextureID = "",
+	ClearTextureForColor = true, -- Empty TextureID lets ForceField Ghost + Colors render clearly
+	StripSurfaceAppearance = true,
+	ApplyColor = true,
+	PrimaryColor = Color3.fromRGB(165, 243, 252),
+	AccentColor = Color3.fromRGB(226, 232, 240),
+	Material = Enum.Material.ForceField,
+	Reflectance = 0.15,
+	Transparency = 0.52,
+	ChromaEnabled = false,
+	ChromaSpeed = 0.35,
+	HighlightEnabled = true,
+	HighlightColor = Color3.fromRGB(103, 232, 249),
+	UIScale = 1.0,
+	UITransparency = 0.08,
+	UIAccent = Color3.fromRGB(59, 130, 246),
+	ToggleKey = Enum.KeyCode.RightShift,
+}
+
+local PALETTE_16 = {
+	{ Name = "Ice Cyan", Color = Color3.fromRGB(165, 243, 252) },
+	{ Name = "Sky Pulse", Color = Color3.fromRGB(56, 189, 248) },
+	{ Name = "Cobalt", Color = Color3.fromRGB(37, 99, 235) },
+	{ Name = "Indigo", Color = Color3.fromRGB(99, 102, 241) },
+	{ Name = "Violet", Color = Color3.fromRGB(168, 85, 247) },
+	{ Name = "Magenta", Color = Color3.fromRGB(236, 72, 153) },
+	{ Name = "Crimson", Color = Color3.fromRGB(239, 68, 68) },
+	{ Name = "Coral", Color = Color3.fromRGB(251, 113, 133) },
+	{ Name = "Amber", Color = Color3.fromRGB(245, 158, 11) },
+	{ Name = "Gold", Color = Color3.fromRGB(250, 204, 21) },
+	{ Name = "Lime", Color = Color3.fromRGB(132, 204, 22) },
+	{ Name = "Emerald", Color = Color3.fromRGB(16, 185, 129) },
+	{ Name = "Teal", Color = Color3.fromRGB(20, 184, 166) },
+	{ Name = "Ghost White", Color = Color3.fromRGB(241, 245, 249) },
+	{ Name = "Silver", Color = Color3.fromRGB(148, 163, 184) },
+	{ Name = "Obsidian", Color = Color3.fromRGB(30, 41, 59) },
+}
+
+local PRESETS = {
+	{ Name = "Ghost", Material = Enum.Material.ForceField, Transparency = 0.52, Reflectance = 0.15, ClearTex = true },
+	{ Name = "Neon", Material = Enum.Material.Neon, Transparency = 0.05, Reflectance = 0.0, ClearTex = true },
+	{ Name = "Glass", Material = Enum.Material.Glass, Transparency = 0.45, Reflectance = 0.35, ClearTex = true },
+	{ Name = "Smooth", Material = Enum.Material.SmoothPlastic, Transparency = 0.0, Reflectance = 0.25, ClearTex = false },
+}
+
+local State = {
+	Enabled = true,
+	Chroma = CONFIG.ChromaEnabled,
+	Hue = 0,
+	Connections = {},
+	TrackedParts = {},
+	GuardedInstances = {},
+	Originals = {},
+	Highlights = {},
+	Gui = nil,
+	StatusLabel = nil,
+	Applying = false,
+	RefreshUI = nil,
+}
+
+local function trackConnection(conn)
+	table.insert(State.Connections, conn)
+	return conn
+end
+
+local function updateStatus(msg)
+	if State.StatusLabel then
+		State.StatusLabel.Text = msg
+	end
+end
+
+local function matchesAnyKeyword(text, keywords)
+	if type(text) ~= "string" then
+		return false
+	end
+	local lower = string.lower(text)
+	for _, kw in ipairs(keywords) do
+		if string.find(lower, string.lower(kw), 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function isTargetGunTool(instance, forceAccept)
+	if not instance then
+		return false
+	end
+	if forceAccept and (instance:IsA("Tool") or instance:IsA("Model")) then
+		return not matchesAnyKeyword(instance.Name, CONFIG.ExcludeKnifeKeywords)
+	end
+	if not instance:IsA("Tool") and not instance:IsA("Model") then
+		return false
+	end
+	if matchesAnyKeyword(instance.Name, CONFIG.ExcludeKnifeKeywords) then
+		return false
+	end
+	if CONFIG.TargetMode == "AllTools" and instance:IsA("Tool") then
+		return true
+	end
+	if instance:IsA("Tool") and LocalPlayer.Character and instance.Parent == LocalPlayer.Character then
+		return true
+	end
+	if matchesAnyKeyword(instance.Name, CONFIG.ToolNames) then
+		return true
+	end
+	if CONFIG.AutoDetectGuns then
+		if matchesAnyKeyword(instance.Name, CONFIG.GunKeywords) then
+			return true
+		end
+		for _, desc in ipairs(instance:GetDescendants()) do
+			if desc:IsA("RemoteEvent") or desc:IsA("Sound") or desc:IsA("LocalScript") or desc:IsA("Script") then
+				if matchesAnyKeyword(desc.Name, CONFIG.WeaponDescKeywords) then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+local function isAccentPart(part)
+	return part and matchesAnyKeyword(part.Name, CONFIG.AccentPartKeywords) or false
+end
+
+local function getTargetPartColor(part)
+	return isAccentPart(part) and CONFIG.AccentColor or CONFIG.PrimaryColor
+end
+
+local function snapshotOriginal(inst)
+	if State.Originals[inst] then
+		return
+	end
+	if inst:IsA("BasePart") then
+		local record = {
+			Color = inst.Color,
+			Material = inst.Material,
+			Reflectance = inst.Reflectance,
+			Transparency = inst.Transparency,
+		}
+		if inst:IsA("MeshPart") then
+			record.TextureID = inst.TextureID
+		end
+		if inst:IsA("UnionOperation") then
+			record.UsePartColor = inst.UsePartColor
+		end
+		State.Originals[inst] = record
+	elseif inst:IsA("SpecialMesh") then
+		State.Originals[inst] = { TextureId = inst.TextureId, VertexColor = inst.VertexColor }
+	elseif inst:IsA("SurfaceAppearance") then
+		State.Originals[inst] = { Parent = inst.Parent }
+	elseif inst:IsA("Decal") or inst:IsA("Texture") then
+		State.Originals[inst] = { Texture = inst.Texture, Color3 = inst.Color3, Transparency = inst.Transparency }
+	end
+end
+
+local function enforcePartProperty(part, propName, getter)
+	trackConnection(part:GetPropertyChangedSignal(propName):Connect(function()
+		if not State.Enabled or State.Applying then
+			return
+		end
+		local expected = getter()
+		if expected ~= nil and part[propName] ~= expected then
+			State.Applying = true
+			part[propName] = expected
+			State.Applying = false
+		end
+	end))
+end
+
+local function guardPart(part)
+	if State.GuardedInstances[part] then
+		return
+	end
+	State.GuardedInstances[part] = true
+
+	enforcePartProperty(part, "Material", function()
+		return CONFIG.Material
+	end)
+	enforcePartProperty(part, "Transparency", function()
+		return CONFIG.Transparency
+	end)
+	enforcePartProperty(part, "Color", function()
+		if State.Chroma or not CONFIG.ApplyColor then
+			return nil
+		end
+		return getTargetPartColor(part)
+	end)
+end
+
+local function styleSingleDescendant(desc)
+	if not State.Enabled or not desc or not desc.Parent then
+		return false
+	end
+
+	if desc:IsA("SurfaceAppearance") and CONFIG.StripSurfaceAppearance then
+		snapshotOriginal(desc)
+		desc.Parent = nil
+		return false
+	end
+
+	if desc:IsA("BasePart") then
+		snapshotOriginal(desc)
+		local origAlpha = State.Originals[desc] and State.Originals[desc].Transparency or desc.Transparency
+		if origAlpha >= 0.98 then
+			return false
+		end
+
+		if desc:IsA("UnionOperation") then
+			desc.UsePartColor = true
+		end
+		desc.Material = CONFIG.Material
+		desc.Reflectance = CONFIG.Reflectance
+		desc.Transparency = CONFIG.Transparency
+		if CONFIG.ApplyColor then
+			desc.Color = getTargetPartColor(desc)
+		end
+		if desc:IsA("MeshPart") then
+			if CONFIG.ClearTextureForColor then
+				desc.TextureID = ""
+			elseif CONFIG.TextureID ~= "" then
+				desc.TextureID = CONFIG.TextureID
+			end
+		end
+
+		State.TrackedParts[desc] = true
+		guardPart(desc)
+		return true
+	end
+
+	if desc:IsA("SpecialMesh") then
+		snapshotOriginal(desc)
+		if CONFIG.ClearTextureForColor then
+			desc.TextureId = ""
+		elseif CONFIG.TextureID ~= "" then
+			desc.TextureId = CONFIG.TextureID
+		end
+		if CONFIG.ApplyColor then
+			local c = getTargetPartColor(desc.Parent)
+			desc.VertexColor = Vector3.new(c.R, c.G, c.B)
+		end
+		return true
+	end
+
+	if desc:IsA("Decal") or desc:IsA("Texture") then
+		snapshotOriginal(desc)
+		if CONFIG.ClearTextureForColor then
+			desc.Transparency = 1
+		elseif CONFIG.TextureID ~= "" then
+			desc.Texture = CONFIG.TextureID
+			if CONFIG.ApplyColor then
+				desc.Color3 = CONFIG.PrimaryColor
+			end
+		end
+	end
+
+	return false
+end
+
+local function syncHighlight(container)
+	local existingHl = container:FindFirstChild("MMV_SkinHighlight")
+	if CONFIG.HighlightEnabled then
+		local hl = existingHl or Instance.new("Highlight")
+		hl.Name = "MMV_SkinHighlight"
+		hl.Adornee = container
+		hl.DepthMode = Enum.HighlightDepthMode.Occluded
+		hl.FillColor = CONFIG.HighlightColor
+		hl.OutlineColor = State.Chroma and Color3.fromHSV(State.Hue, 0.92, 1) or CONFIG.HighlightColor
+		hl.FillTransparency = 0.72
+		hl.OutlineTransparency = 0.1
+		hl.Parent = container
+		if not existingHl then
+			table.insert(State.Highlights, hl)
+		end
+	elseif existingHl then
+		existingHl:Destroy()
+	end
+end
+
+local function applyTextureToModel(container)
+	if not State.Enabled or not container then
+		return 0
+	end
+
+	State.Applying = true
+	local styled = 0
+	for _, desc in ipairs(container:GetDescendants()) do
+		if styleSingleDescendant(desc) then
+			styled = styled + 1
+		end
+	end
+	State.Applying = false
+
+	if not State.GuardedInstances[container] then
+		State.GuardedInstances[container] = true
+		trackConnection(container.DescendantAdded:Connect(function(newDesc)
+			if State.Enabled then
+				task.defer(function()
+					State.Applying = true
+					styleSingleDescendant(newDesc)
+					State.Applying = false
+				end)
+			end
+		end))
+	end
+
+	syncHighlight(container)
+	return styled
+end
+
+local function scanAndApplyAll(forceHeldOnly)
+	if not State.Enabled then
+		return
+	end
+
+	local gunsFound, partsStyled, lastGunName = 0, 0, ""
+	local function recordStyled(container, forceMatch)
+		local count = applyTextureToModel(container)
+		if count > 0 or forceMatch then
+			gunsFound += 1
+			partsStyled += count
+			lastGunName = container.Name
+		end
+	end
+
+	local char = LocalPlayer.Character
+	if char then
+		for _, item in ipairs(char:GetChildren()) do
+			if item:IsA("Tool") and isTargetGunTool(item, forceHeldOnly or CONFIG.TargetMode == "HeldOnly") then
+				recordStyled(item, true)
+			elseif not forceHeldOnly and item:IsA("Model") and isTargetGunTool(item, false) then
+				recordStyled(item, false)
+			end
+		end
+	end
+
+	if not forceHeldOnly and CONFIG.TargetMode ~= "HeldOnly" then
+		local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
+		if bp then
+			for _, item in ipairs(bp:GetChildren()) do
+				if isTargetGunTool(item, false) then
+					recordStyled(item, false)
+				end
+			end
+		end
+	end
+
+	if Workspace.CurrentCamera then
+		for _, model in ipairs(Workspace.CurrentCamera:GetChildren()) do
+			if model:IsA("Model") and not matchesAnyKeyword(model.Name, CONFIG.ExcludeKnifeKeywords) then
+				if isTargetGunTool(model, forceHeldOnly) or matchesAnyKeyword(model.Name, { "viewmodel", "weapon", "arms" }) then
+					recordStyled(model, false)
+				end
+			end
+		end
+	end
+
+	if gunsFound > 0 then
+		updateStatus(string.format("Styled: %s (%d parts)", lastGunName, partsStyled))
+	else
+		updateStatus("No gun found — equip gun & tap Force Held")
+	end
+end
+
+local function restoreOriginals()
+	State.Applying = true
+	for inst, saved in pairs(State.Originals) do
+		pcall(function()
+			if inst:IsA("BasePart") then
+				inst.Color = saved.Color
+				inst.Material = saved.Material
+				inst.Reflectance = saved.Reflectance
+				inst.Transparency = saved.Transparency
+				if inst:IsA("MeshPart") and saved.TextureID ~= nil then
+					inst.TextureID = saved.TextureID
+				end
+				if inst:IsA("UnionOperation") and saved.UsePartColor ~= nil then
+					inst.UsePartColor = saved.UsePartColor
+				end
+			elseif inst:IsA("SpecialMesh") then
+				inst.TextureId = saved.TextureId
+				inst.VertexColor = saved.VertexColor
+			elseif inst:IsA("SurfaceAppearance") and saved.Parent then
+				inst.Parent = saved.Parent
+			elseif inst:IsA("Decal") or inst:IsA("Texture") then
+				inst.Texture = saved.Texture
+				inst.Color3 = saved.Color3
+				inst.Transparency = saved.Transparency
+			end
+		end)
+	end
+
+	for _, hl in ipairs(State.Highlights) do
+		if hl and hl.Parent then
+			hl:Destroy()
+		end
+	end
+	table.clear(State.Highlights)
+	table.clear(State.TrackedParts)
+	State.Applying = false
+	updateStatus("Restored original gun skin")
+end
+
+local function hookContainer(container)
+	if not container then
+		return
+	end
+	trackConnection(container.ChildAdded:Connect(function(child)
+		task.defer(function()
+			if State.Enabled and (isTargetGunTool(child, false) or child:IsA("Model")) then
+				scanAndApplyAll(false)
+			end
+		end)
+	end))
+end
+
+if LocalPlayer:FindFirstChildOfClass("Backpack") then
+	hookContainer(LocalPlayer:FindFirstChildOfClass("Backpack"))
+end
+if LocalPlayer.Character then
+	hookContainer(LocalPlayer.Character)
+end
+if Workspace.CurrentCamera then
+	hookContainer(Workspace.CurrentCamera)
+end
+
+trackConnection(LocalPlayer.CharacterAdded:Connect(function(char)
+	hookContainer(char)
+	task.wait(0.25)
+	local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
+	if bp then
+		hookContainer(bp)
+	end
+	scanAndApplyAll(false)
+end))
+
+trackConnection(RunService.RenderStepped:Connect(function(dt)
+	if not State.Enabled or not State.Chroma then
+		return
+	end
+	State.Hue = (State.Hue + dt * CONFIG.ChromaSpeed) % 1
+	local rainbow = Color3.fromHSV(State.Hue, 0.92, 1)
+
+	State.Applying = true
+	for part in pairs(State.TrackedParts) do
+		if part and part.Parent then
+			part.Color = rainbow
+		else
+			State.TrackedParts[part] = nil
+		end
+	end
+	State.Applying = false
+
+	for _, hl in ipairs(State.Highlights) do
+		if hl and hl.Parent then
+			hl.OutlineColor = rainbow
+		end
+	end
+end))
+
+local function cleanup()
+	for _, conn in ipairs(State.Connections) do
+		if conn and conn.Connected then
+			conn:Disconnect()
+		end
+	end
+	table.clear(State.Connections)
+	if State.Gui and State.Gui.Parent then
+		State.Gui:Destroy()
+	end
+	restoreOriginals()
+end
+
+if getgenv then
+	getgenv().__MMV_GunTextureCleanup = cleanup
+end
+
+local function mountScreenGui(gui)
+	local candidates = {}
+	if gethui then
+		table.insert(candidates, gethui())
+	end
+	table.insert(candidates, CoreGui)
+	table.insert(candidates, LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui"))
+
+	for _, target in ipairs(candidates) do
+		if target then
+			local old = target:FindFirstChild("MMV_GunTextureGui")
+			if old then
+				pcall(function()
+					old:Destroy()
+				end)
+			end
+			local ok = pcall(function()
+				gui.Parent = target
+			end)
+			if ok and gui.Parent == target then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "MMV_GunTextureGui"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 999999
+mountScreenGui(gui)
+State.Gui = gui
+
+local function makeDraggable(target, handle)
+	local dragging, dragInput, dragStart, startPos
+	handle.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = target.Position
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+			end)
+		end
+	end)
+	handle.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+	trackConnection(UserInputService.InputChanged:Connect(function(input)
+		if input == dragInput and dragging then
+			local delta = input.Position - dragStart
+			target.Position = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + delta.X,
+				startPos.Y.Scale,
+				startPos.Y.Offset + delta.Y
+			)
+		end
+	end))
+end
+
+local frame = Instance.new("Frame", gui)
+frame.Size = UDim2.fromOffset(276, 292)
+frame.Position = UDim2.new(0, 18, 0.5, -146)
+frame.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+frame.BackgroundTransparency = CONFIG.UITransparency
+frame.BorderSizePixel = 0
+frame.Active = true
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+local frameStroke = Instance.new("UIStroke", frame)
+frameStroke.Color = Color3.fromRGB(51, 65, 85)
+local uiScaler = Instance.new("UIScale", frame)
+uiScaler.Scale = CONFIG.UIScale
+
+local title = Instance.new("TextLabel", frame)
+title.Size = UDim2.new(1, -46, 0, 26)
+title.Position = UDim2.fromOffset(12, 4)
+title.BackgroundTransparency = 1
+title.Font = Enum.Font.GothamBold
+title.TextSize = 13
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.TextColor3 = Color3.fromRGB(248, 250, 252)
+title.Text = "MM2 / MMV Gun Studio"
+
+local statusLbl = Instance.new("TextLabel", frame)
+statusLbl.Size = UDim2.new(1, -20, 0, 16)
+statusLbl.Position = UDim2.fromOffset(12, 27)
+statusLbl.BackgroundTransparency = 1
+statusLbl.Font = Enum.Font.Gotham
+statusLbl.TextSize = 10
+statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+statusLbl.TextColor3 = Color3.fromRGB(148, 163, 184)
+statusLbl.Text = "Scanning MM2/MMV weapons..."
+State.StatusLabel = statusLbl
+
+local hideBtn = Instance.new("TextButton", frame)
+hideBtn.Size = UDim2.fromOffset(24, 24)
+hideBtn.Position = UDim2.new(1, -30, 0, 6)
+hideBtn.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
+hideBtn.Text = "-"
+hideBtn.Font = Enum.Font.GothamBold
+hideBtn.TextSize = 14
+hideBtn.TextColor3 = Color3.fromRGB(203, 213, 225)
+Instance.new("UICorner", hideBtn).CornerRadius = UDim.new(0, 6)
+
+local openBtn = Instance.new("TextButton", gui)
+openBtn.Size = UDim2.fromOffset(96, 32)
+openBtn.Position = UDim2.new(0, 16, 0, 16)
+openBtn.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+openBtn.Text = "MMV Skin"
+openBtn.Font = Enum.Font.GothamBold
+openBtn.TextSize = 12
+openBtn.TextColor3 = Color3.fromRGB(248, 250, 252)
+openBtn.Visible = false
+Instance.new("UICorner", openBtn).CornerRadius = UDim.new(0, 8)
+local openStroke = Instance.new("UIStroke", openBtn)
+openStroke.Color = CONFIG.UIAccent
+
+hideBtn.MouseButton1Click:Connect(function()
+	frame.Visible = false
+	openBtn.Visible = true
+end)
+openBtn.MouseButton1Click:Connect(function()
+	frame.Visible = true
+	openBtn.Visible = false
+end)
+makeDraggable(frame, title)
+makeDraggable(openBtn, openBtn)
+
+trackConnection(UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if gameProcessed then
+		return
+	end
+	if input.KeyCode == CONFIG.ToggleKey then
+		local showFrame = not frame.Visible
+		frame.Visible = showFrame
+		openBtn.Visible = not showFrame
+	end
+end))
+
+local tabBar = Instance.new("Frame", frame)
+tabBar.Size = UDim2.new(1, -20, 0, 28)
+tabBar.Position = UDim2.fromOffset(10, 48)
+tabBar.BackgroundColor3 = Color3.fromRGB(9, 13, 22)
+tabBar.BorderSizePixel = 0
+Instance.new("UICorner", tabBar).CornerRadius = UDim.new(0, 6)
+
+local tabLayout = Instance.new("UIListLayout", tabBar)
+tabLayout.FillDirection = Enum.FillDirection.Horizontal
+tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
+tabLayout.Padding = UDim.new(0, 4)
+
+local tabPad = Instance.new("UIPadding", tabBar)
+tabPad.PaddingTop = UDim.new(0, 3)
+tabPad.PaddingBottom = UDim.new(0, 3)
+tabPad.PaddingLeft = UDim.new(0, 3)
+tabPad.PaddingRight = UDim.new(0, 3)
+
+local pages, tabButtons = {}, {}
+local function createPage(name)
+	local p = Instance.new("Frame", frame)
+	p.Size = UDim2.new(1, -20, 1, -86)
+	p.Position = UDim2.fromOffset(10, 82)
+	p.BackgroundTransparency = 1
+	p.Visible = false
+	pages[name] = p
+	return p
+end
+
+local texPage = createPage("Textures")
+local colorPage = createPage("Colors")
+local colorPage = createPage("Colors")
+local setPage = createPage("Settings")
+
+local function refreshTabStyles()
+	local stateColor = State.Enabled and THEME.Green or THEME.Red
+	for name, p in pairs(pages) do
+		p.Visible = (name == activeTabName)
+	end
+	for name, btn in pairs(tabButtons) do
+		local selected = (name == activeTabName)
+		btn.BackgroundColor3 = selected and stateColor or Color3.fromRGB(7, 11, 20)
+		btn.TextColor3 = selected and THEME.Panel or THEME.Muted
+	end
+end
+
+local function switchTab(activeName)
+	activeTabName = activeName
+	refreshTabStyles()
+end
+
+local tabNames = { "Textures", "Colors", "Settings" }
+for i, tName in ipairs(tabNames) do
+	local btn = Instance.new("TextButton", tabBar)
+	btn.LayoutOrder = i
+	btn.Size = UDim2.new(1 / #tabNames, -3, 1, 0)
+	btn.BackgroundColor3 = Color3.fromRGB(7, 11, 20)
+	btn.BorderSizePixel = 0
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 11
+	btn.TextColor3 = THEME.Muted
+	btn.Text = tName
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+	tabButtons[tName] = btn
+
+	btn.MouseButton1Click:Connect(function()
+		switchTab(tName)
+	end)
+end
+
+local function makeActionButton(parent, text, pos, size, bgColor, callback)
+	local b = Instance.new("TextButton", parent)
+	b.Position = pos
+	b.Size = size
+	b.BackgroundColor3 = bgColor
+	b.BorderSizePixel = 0
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 11
+	b.TextColor3 = THEME.Text
+	b.Text = text
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 7)
+	b.MouseButton1Click:Connect(callback)
+	return b
+end
+
+-- Textures Tab: Force Held, Restore, Ghost Presets, Texture ID input
+makeActionButton(texPage, "Force Held", UDim2.fromOffset(0, 0), UDim2.new(0.5, -4, 0, 28), THEME.GreenDark, function()
+	scanAndApplyAll(true)
+end)
+
+makeActionButton(texPage, "Restore", UDim2.new(0.5, 4, 0, 0), UDim2.new(0.5, -4, 0, 28), THEME.Surface, function()
+	restoreOriginals()
+end)
+
+for idx, preset in ipairs(PRESETS) do
+	local col = (idx - 1) % 2
+	local row = math.floor((idx - 1) / 2)
+	makeActionButton(
+		texPage,
+		preset.Name,
+		UDim2.new(col * 0.5, col == 0 and 0 or 4, 0, 34 + row * 32),
+		UDim2.new(0.5, -4, 0, 27),
+		THEME.Surface,
+		function()
+			CONFIG.Material = preset.Material
+			CONFIG.Transparency = preset.Transparency
+			CONFIG.Reflectance = preset.Reflectance
+			CONFIG.ClearTextureForColor = preset.ClearTex
+			CONFIG.GhostMode = preset.Ghost
+			scanAndApplyAll(false)
+		end
+	)
+end
+
+local texBox = Instance.new("TextBox", texPage)
+texBox.Position = UDim2.fromOffset(0, 102)
+texBox.Size = UDim2.new(1, -72, 0, 28)
+texBox.BackgroundColor3 = Color3.fromRGB(7, 11, 20)
+texBox.BorderSizePixel = 0
+texBox.Font = Enum.Font.Gotham
+texBox.TextSize = 11
+texBox.TextColor3 = THEME.Text
+texBox.PlaceholderText = "rbxassetid://... or ID"
+texBox.Text = CONFIG.TextureID
+texBox.ClearTextOnFocus = false
+Instance.new("UICorner", texBox).CornerRadius = UDim.new(0, 7)
+
+makeActionButton(texPage, "Apply ID", UDim2.new(1, -66, 0, 102), UDim2.fromOffset(66, 28), THEME.SurfaceHover, function()
+	local raw = string.gsub(texBox.Text, "^%s*(.-)%s*$", "%1")
+	if raw == "" then
+		CONFIG.TextureID = ""
+		CONFIG.ClearTextureForColor = true
+	elseif string.match(raw, "^%d+$") then
+		CONFIG.TextureID = "rbxassetid://" .. raw
+		CONFIG.ClearTextureForColor = false
+	else
+		CONFIG.TextureID = raw
+		CONFIG.ClearTextureForColor = false
+	end
+	texBox.Text = CONFIG.TextureID
+	scanAndApplyAll(false)
+end)
+
+-- Colors Tab: 16-Color Palette + Chroma Toggle
+local paletteGrid = Instance.new("Frame", colorPage)
+paletteGrid.Position = UDim2.fromOffset(0, 0)
+paletteGrid.Size = UDim2.new(1, 0, 0, 136)
+paletteGrid.BackgroundTransparency = 1
+
+local gridLayout = Instance.new("UIGridLayout", paletteGrid)
+gridLayout.CellSize = UDim2.fromOffset(64, 30)
+gridLayout.CellPadding = UDim2.fromOffset(4, 4)
+gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+for i, swatch in ipairs(PALETTE_16) do
+	local swBtn = Instance.new("TextButton", paletteGrid)
+	swBtn.LayoutOrder = i
+	swBtn.BackgroundColor3 = swatch.Color
+	swBtn.BorderSizePixel = 0
+	swBtn.Font = Enum.Font.GothamBold
+	swBtn.TextSize = 9
+	swBtn.TextColor3 = Color3.new(1, 1, 1)
+	swBtn.Text = swatch.Name
+	swBtn.TextStrokeTransparency = 0.25
+	Instance.new("UICorner", swBtn).CornerRadius = UDim.new(0, 6)
+
+	swBtn.MouseButton1Click:Connect(function()
+		State.Chroma = false
+		CONFIG.ChromaEnabled = false
+		CONFIG.ApplyColor = true
+		CONFIG.PrimaryColor = swatch.Color
+		CONFIG.AccentColor = swatch.Color:Lerp(Color3.new(1, 1, 1), 0.25)
+		CONFIG.HighlightColor = swatch.Color
+		scanAndApplyAll(false)
+		if State.RefreshUI then
+			State.RefreshUI()
+		end
+	end)
+end
+
+local chromaBtn = makeActionButton(
+	colorPage,
+	"Chroma: OFF",
+	UDim2.fromOffset(0, 144),
+	UDim2.new(1, 0, 0, 28),
+	THEME.Surface,
+	function()
+		State.Chroma = not State.Chroma
+		CONFIG.ChromaEnabled = State.Chroma
+		if not State.Chroma then
+			scanAndApplyAll(false)
+		end
+		if State.RefreshUI then
+			State.RefreshUI()
+		end
+	end
+)
+
+-- Settings Tab: Green/Red Active Toggle, See-Through Ghost Toggle, Highlight Toggle, Scale & Cleanup
+local enabledBtn = makeActionButton(
+	setPage,
+	"STATUS: ACTIVE (ON)",
+	UDim2.fromOffset(0, 0),
+	UDim2.new(1, 0, 0, 30),
+	THEME.GreenDark,
+	function()
+		State.Enabled = not State.Enabled
+		if State.Enabled then
+			scanAndApplyAll(false)
+		else
+			restoreOriginals()
+		end
+		if State.RefreshUI then
+			State.RefreshUI()
+		end
+	end
+)
+
+local ghostBtn = makeActionButton(
+	setPage,
+	"Ghost Inside: ON",
+	UDim2.fromOffset(0, 36),
+	UDim2.new(0.5, -4, 0, 28),
+	THEME.GreenSoft,
+	function()
+		CONFIG.GhostMode = not CONFIG.GhostMode
+		if CONFIG.GhostMode then
+			CONFIG.Material = Enum.Material.ForceField
+			CONFIG.Transparency = 0.78
+			CONFIG.Reflectance = 0.08
+		else
+			CONFIG.Transparency = 0.35
+			CONFIG.Reflectance = 0.15
+		end
+		scanAndApplyAll(false)
+		if State.RefreshUI then
+			State.RefreshUI()
+		end
+	end
+)
+
+local hlBtn = makeActionButton(
+	setPage,
+	"Highlight: ON",
+	UDim2.new(0.5, 4, 0, 36),
+	UDim2.new(0.5, -4, 0, 28),
+	THEME.Surface,
+	function()
+		CONFIG.HighlightEnabled = not CONFIG.HighlightEnabled
+		scanAndApplyAll(false)
+		if State.RefreshUI then
+			State.RefreshUI()
+		end
+	end
+)
+
+local scales = { 0.85, 1.0, 1.15, 1.3 }
+local scaleBtn = makeActionButton(
+	setPage,
+	"UI Scale: 1.00x",
+	UDim2.fromOffset(0, 70),
+	UDim2.new(1, 0, 0, 28),
+	THEME.Surface,
+	function()
+		local nextIdx = 1
+		for idx, val in ipairs(scales) do
+			if math.abs(val - CONFIG.UIScale) < 0.02 then
+				nextIdx = (idx % #scales) + 1
+				break
+			end
+		end
+		CONFIG.UIScale = scales[nextIdx]
+		uiScaler.Scale = CONFIG.UIScale
+		if State.RefreshUI then
+			State.RefreshUI()
+		end
+	end
+)
+
+makeActionButton(setPage, "Unload & Cleanup", UDim2.fromOffset(0, 104), UDim2.new(1, 0, 0, 28), THEME.RedDark, function()
+	cleanup()
+end)
+
+State.RefreshUI = function()
+	local isOn = State.Enabled
+	local stateColor = isOn and THEME.Green or THEME.Red
+
+	frameStroke.Color = stateColor
+	openStroke.Color = stateColor
+	if State.StatusDot then
+		State.StatusDot.BackgroundColor3 = stateColor
+	end
+
+	enabledBtn.Text = isOn and "STATUS: ACTIVE (ON)" or "STATUS: INACTIVE (OFF)"
+	enabledBtn.BackgroundColor3 = isOn and THEME.GreenDark or THEME.RedDark
+
+	ghostBtn.Text = CONFIG.GhostMode and "Ghost Inside: ON" or "Ghost Inside: OFF"
+	ghostBtn.BackgroundColor3 = CONFIG.GhostMode and THEME.GreenSoft or THEME.Surface
+
+	hlBtn.Text = CONFIG.HighlightEnabled and "Highlight: ON" or "Highlight: OFF"
+	hlBtn.BackgroundColor3 = CONFIG.HighlightEnabled and THEME.SurfaceHover or THEME.Surface
+
+	chromaBtn.Text = State.Chroma and "Chroma: ON" or "Chroma: OFF"
+	chromaBtn.BackgroundColor3 = State.Chroma and THEME.GreenDark or THEME.Surface
+
+	scaleBtn.Text = string.format("UI Scale: %.2fx", CONFIG.UIScale)
+	refreshTabStyles()
+end
+
+State.RefreshUI()
+switchTab("Textures")
+scanAndApplyAll(false)
