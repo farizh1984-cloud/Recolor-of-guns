@@ -1,4 +1,4 @@
--- MM2 / MMV Ghost Studio (White Ghost Edition: Full UI + 16 Colors + Green/Red State + In-Hand & World)
+-- MM2 / MMV Ghost Studio (White Ghost Edition: Clean Skins + Solid Colors + Green/Red State)
 if getgenv and getgenv().__MMV_GunTextureCleanup then
 	pcall(getgenv().__MMV_GunTextureCleanup)
 end
@@ -16,9 +16,6 @@ local CoreGui = cloneref(game:GetService("CoreGui"))
 local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
 
 local CONFIG = {
-	-- "Everywhere" = Held + Backpack + Viewmodel + Workspace guns/models (in hand or not in hand)
-	-- "HeldOnly" = Only equipped tool/model in Character / Camera
-	-- "BackpackAndHeld" = Equipped + Backpack + Camera
 	ApplyScope = "Everywhere",
 	AutoDetectGuns = true,
 	ScanWorkspaceWeapons = true,
@@ -45,8 +42,8 @@ local CONFIG = {
 	AccentColor = Color3.fromRGB(255, 255, 255),
 	GhostMode = true,
 	Material = Enum.Material.ForceField,
-	Reflectance = 0.08,
-	Transparency = 0.78, -- See-through ghost look so inside details remain visible
+	Reflectance = 0.14,
+	Transparency = 0.42, -- Balanced ghost look (not overly clear)
 	ChromaEnabled = false,
 	ChromaSpeed = 0.35,
 	HighlightEnabled = true,
@@ -78,7 +75,7 @@ local THEME = {
 local PALETTE_16 = {
 	{ Name = "Pure White", Color = Color3.fromRGB(255, 255, 255) },
 	{ Name = "Ghost Mint", Color = Color3.fromRGB(110, 231, 183) },
-	{ Name = "Emerald", Color = Color3.fromRGB(34, 197, 94) },
+	{ Name = Color3.fromRGB(34, 197, 94), Name = "Emerald" },
 	{ Name = "Ice Cyan", Color = Color3.fromRGB(103, 232, 249) },
 	{ Name = "Sky Pulse", Color = Color3.fromRGB(56, 189, 248) },
 	{ Name = "Cobalt", Color = Color3.fromRGB(59, 130, 246) },
@@ -94,11 +91,17 @@ local PALETTE_16 = {
 	{ Name = "Shadow Slate", Color = Color3.fromRGB(71, 85, 105) },
 }
 
+for idx, item in ipairs(PALETTE_16) do
+	if type(item.Name) ~= "string" and type(item[1]) == "Color3" then
+		PALETTE_16[idx] = { Name = item[2], Color = item[1] }
+	end
+end
+
 local PRESETS = {
-	{ Name = "White Ghost", Material = Enum.Material.ForceField, Transparency = 0.78, Reflectance = 0.08, ClearTex = true, Ghost = true },
-	{ Name = "Deep Ghost", Material = Enum.Material.ForceField, Transparency = 0.86, Reflectance = 0.04, ClearTex = true, Ghost = true },
-	{ Name = "Glass Clear", Material = Enum.Material.Glass, Transparency = 0.72, Reflectance = 0.20, ClearTex = true, Ghost = true },
-	{ Name = "Neon Glow", Material = Enum.Material.Neon, Transparency = 0.25, Reflectance = 0.0, ClearTex = true, Ghost = false },
+	{ Name = "White Ghost", Material = Enum.Material.ForceField, Transparency = 0.42, Reflectance = 0.14, ClearTex = true, Ghost = true },
+	{ Name = "Soft Ghost", Material = Enum.Material.ForceField, Transparency = 0.56, Reflectance = 0.10, ClearTex = true, Ghost = true },
+	{ Name = "Glass Tint", Material = Enum.Material.Glass, Transparency = 0.45, Reflectance = 0.22, ClearTex = true, Ghost = true },
+	{ Name = "Neon Glow", Material = Enum.Material.Neon, Transparency = 0.20, Reflectance = 0.0, ClearTex = true, Ghost = false },
 }
 
 local State = {
@@ -200,17 +203,28 @@ end
 local function getEffectiveTransparency(origAlpha)
 	local base = CONFIG.Transparency
 	if CONFIG.GhostMode and origAlpha and origAlpha > 0.35 then
-		return math.clamp(math.max(base, origAlpha), 0.55, 0.92)
+		return math.clamp(math.max(base, origAlpha), 0.38, 0.65)
 	end
-	return math.clamp(base, 0, 0.95)
+	return math.clamp(base, 0, 0.85)
 end
 
--- Separate solid-color mode from ghost see-through mode
+-- Separate solid-color mode from ghost mode so colors never get mixed with ghost transparency
 local function activateSolidColorMode()
 	CONFIG.GhostMode = false
 	CONFIG.Material = Enum.Material.SmoothPlastic
 	CONFIG.Transparency = 0
 	CONFIG.Reflectance = 0.05
+	CONFIG.ClearTextureForColor = true
+	CONFIG.ApplyColor = true
+end
+
+local function activateGhostMode()
+	State.Chroma = false
+	CONFIG.ChromaEnabled = false
+	CONFIG.GhostMode = true
+	CONFIG.Material = Enum.Material.ForceField
+	CONFIG.Transparency = 0.42
+	CONFIG.Reflectance = 0.14
 	CONFIG.ClearTextureForColor = true
 	CONFIG.ApplyColor = true
 end
@@ -334,7 +348,7 @@ local function styleSingleDescendant(desc)
 	if desc:IsA("Decal") or desc:IsA("Texture") then
 		snapshotOriginal(desc)
 		if CONFIG.ClearTextureForColor then
-			desc.Transparency = CONFIG.GhostMode and 0.85 or 1
+			desc.Transparency = CONFIG.GhostMode and 0.45 or 1
 		elseif CONFIG.TextureID ~= "" then
 			desc.Texture = CONFIG.TextureID
 			if CONFIG.ApplyColor then
@@ -355,7 +369,7 @@ local function syncHighlight(container)
 		hl.DepthMode = Enum.HighlightDepthMode.Occluded
 		hl.FillColor = CONFIG.HighlightColor
 		hl.OutlineColor = State.Chroma and Color3.fromHSV(State.Hue, 0.92, 1) or CONFIG.HighlightColor
-		hl.FillTransparency = CONFIG.GhostMode and 0.90 or 0.72
+		hl.FillTransparency = CONFIG.GhostMode and 0.75 or 0.72
 		hl.OutlineTransparency = 0.15
 		hl.Parent = container
 		if not existingHl then
@@ -419,7 +433,6 @@ local function scanAndApplyAll(forceHeldOnly)
 		end
 	end
 
-	-- 1. Equipped Character items (in hand)
 	local char = LocalPlayer.Character
 	if char then
 		for _, item in ipairs(char:GetChildren()) do
@@ -431,7 +444,6 @@ local function scanAndApplyAll(forceHeldOnly)
 		end
 	end
 
-	-- 2. Backpack items (not currently in hand)
 	if not forceHeldOnly and CONFIG.ApplyScope ~= "HeldOnly" then
 		local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
 		if bp then
@@ -443,7 +455,6 @@ local function scanAndApplyAll(forceHeldOnly)
 		end
 	end
 
-	-- 3. Camera viewmodels / first-person guns
 	if Workspace.CurrentCamera then
 		for _, model in ipairs(Workspace.CurrentCamera:GetChildren()) do
 			if model:IsA("Model") and not matchesAnyKeyword(model.Name, CONFIG.ExcludeKeywords) then
@@ -454,7 +465,6 @@ local function scanAndApplyAll(forceHeldOnly)
 		end
 	end
 
-	-- 4. Workspace dropped / holstered / map guns (not in hand)
 	if not forceHeldOnly and CONFIG.ApplyScope == "Everywhere" and CONFIG.ScanWorkspaceWeapons then
 		local wsScanned = 0
 		for _, obj in ipairs(Workspace:GetDescendants()) do
@@ -659,8 +669,8 @@ local function makeDraggable(target, handle)
 end
 
 local frame = Instance.new("Frame", gui)
-frame.Size = UDim2.fromOffset(316, 356)
-frame.Position = UDim2.new(0, 18, 0.5, -178)
+frame.Size = UDim2.fromOffset(316, 336)
+frame.Position = UDim2.new(0, 18, 0.5, -168)
 frame.BackgroundColor3 = THEME.Panel
 frame.BackgroundTransparency = CONFIG.UITransparency
 frame.BorderSizePixel = 0
@@ -676,8 +686,7 @@ local statusDot = Instance.new("Frame", frame)
 statusDot.Size = UDim2.fromOffset(11, 11)
 statusDot.Position = UDim2.fromOffset(14, 15)
 statusDot.BackgroundColor3 = THEME.Green
-statusDot.BorderSizePixel = 0
-Instance.new("UICorner", statusDot).CornerRadius  = UDim.new(1, 0)
+statusDot.BorderSizePixel = 0Instance.new("UICorner", statusDot).CornerRadius = UDim.new(1, 0)
 State.StatusDot = statusDot
 
 local title = Instance.new("TextLabel", frame)
@@ -806,9 +815,9 @@ local function createPage(name, canvasHeight)
 	return sf
 end
 
-local skinsPage = createPage("Skins", 230)
-local colorsPage = createPage("Colors", 235)
-local visualsPage = createPage("Visuals", 235)
+local skinsPage = createPage("Skins", 170)
+local colorsPage = createPage("Colors", 205)
+local visualsPage = createPage("Visuals", 175)
 
 local function refreshTabStyles()
 	local stateColor = State.Enabled and THEME.Green or THEME.Red
@@ -861,12 +870,8 @@ local function makeBtn(parent, text, pos, size, bgColor, callback)
 	return b
 end
 
--- === SKINS TAB (Ghost & Texture Presets) ===
-makeBtn(skinsPage, "Scan All (Hand+World)", UDim2.fromOffset(0, 0), UDim2.new(0.54, -3, 0, 28), THEME.GreenDark, function()
-	scanAndApplyAll(false)
-end)
-
-makeBtn(skinsPage, "Restore Originals", UDim2.new(0.54, 3, 0, 0), UDim2.new(0.46, -3, 0, 28), THEME.Surface, function()
+-- === SKINS TAB (Only Restore, Presets, and Texture ID) ===
+makeBtn(skinsPage, "Restore Originals", UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 28), THEME.Surface, function()
 	restoreOriginals()
 end)
 
@@ -880,6 +885,8 @@ for idx, preset in ipairs(PRESETS) do
 		UDim2.new(0.5, -3, 0, 27),
 		THEME.Surface,
 		function()
+			State.Chroma = false
+			CONFIG.ChromaEnabled = false
 			CONFIG.Material = preset.Material
 			CONFIG.Transparency = preset.Transparency
 			CONFIG.Reflectance = preset.Reflectance
@@ -922,32 +929,7 @@ makeBtn(skinsPage, "Apply ID", UDim2.new(1, -66, 0, 102), UDim2.fromOffset(66, 2
 	scanAndApplyAll(false)
 end)
 
-local scopeBtn = makeBtn(
-	skinsPage,
-	"Target: Everywhere",
-	UDim2.fromOffset(0, 136),
-	UDim2.new(1, 0, 0, 28),
-	THEME.SurfaceHover,
-	function()
-		if CONFIG.ApplyScope == "Everywhere" then
-			CONFIG.ApplyScope = "BackpackAndHeld"
-		elseif CONFIG.ApplyScope == "BackpackAndHeld" then
-			CONFIG.ApplyScope = "HeldOnly"
-		else
-			CONFIG.ApplyScope = "Everywhere"
-		end
-		scanAndApplyAll(false)
-		if State.RefreshUI then
-			State.RefreshUI()
-		end
-	end
-)
-
-makeBtn(skinsPage, "Force Held Only", UDim2.fromOffset(0, 170), UDim2.new(1, 0, 0, 28), THEME.Surface, function()
-	scanAndApplyAll(true)
-end)
-
--- === COLORS TAB (Solid 16 Colors + Solid Chroma — No See-Through / No Ghost Mix) ===
+-- === COLORS TAB (Solid 16 Colors + Solid Chroma — Separate From Ghost Mode) ===
 local paletteGrid = Instance.new("Frame", colorsPage)
 paletteGrid.Position = UDim2.fromOffset(0, 0)
 paletteGrid.Size = UDim2.new(1, -6, 0, 136)
@@ -1010,15 +992,10 @@ local ghostModeBtn = makeBtn(
 	UDim2.new(0.5, -3, 0, 28),
 	THEME.GreenSoft,
 	function()
-		State.Chroma = false
-		CONFIG.ChromaEnabled = false
-		CONFIG.GhostMode = not CONFIG.GhostMode
 		if CONFIG.GhostMode then
-			CONFIG.Material = Enum.Material.ForceField
-			CONFIG.Transparency = 0.78
-			CONFIG.Reflectance = 0.08
-		else
 			activateSolidColorMode()
+		else
+			activateGhostMode()
 		end
 		scanAndApplyAll(false)
 		if State.RefreshUI then
@@ -1039,20 +1016,15 @@ local enabledBtn = makeBtn(
 
 local ghostBtn = makeBtn(
 	visualsPage,
-	"Ghost Inside: ON",
+	"Ghost Mode: ON",
 	UDim2.fromOffset(0, 36),
 	UDim2.new(0.5, -3, 0, 28),
 	THEME.GreenSoft,
 	function()
-		State.Chroma = false
-		CONFIG.ChromaEnabled = false
-		CONFIG.GhostMode = not CONFIG.GhostMode
 		if CONFIG.GhostMode then
-			CONFIG.Material = Enum.Material.ForceField
-			CONFIG.Transparency = 0.78
-			CONFIG.Reflectance = 0.08
-		else
 			activateSolidColorMode()
+		else
+			activateGhostMode()
 		end
 		scanAndApplyAll(false)
 		if State.RefreshUI then
@@ -1134,7 +1106,7 @@ State.RefreshUI = function()
 	enabledBtn.Text = isOn and "STATUS: ACTIVE (ON)" or "STATUS: INACTIVE (OFF)"
 	enabledBtn.BackgroundColor3 = isOn and THEME.GreenDark or THEME.RedDark
 
-	ghostBtn.Text = CONFIG.GhostMode and "Ghost Inside: ON" or "Ghost Mode: OFF"
+	ghostBtn.Text = CONFIG.GhostMode and "Ghost Mode: ON" or "Ghost Mode: OFF"
 	ghostBtn.BackgroundColor3 = CONFIG.GhostMode and THEME.GreenSoft or THEME.Surface
 
 	ghostModeBtn.Text = CONFIG.GhostMode and "Ghost Mode: ON" or "Solid Mode: ON"
@@ -1149,7 +1121,6 @@ State.RefreshUI = function()
 	chromaBtn.Text = State.Chroma and "Solid Chroma: ON" or "Solid Chroma: OFF"
 	chromaBtn.BackgroundColor3 = State.Chroma and THEME.GreenDark or THEME.Surface
 
-	scopeBtn.Text = "Target: " .. CONFIG.ApplyScope
 	scaleBtn.Text = string.format("UI Scale: %.2fx", CONFIG.UIScale)
 	refreshTabStyles()
 end
