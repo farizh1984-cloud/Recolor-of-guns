@@ -1,4 +1,4 @@
--- MM2 / MMV Ghost Studio (White Ghost Edition: Clean Skins + Solid Colors + Green/Red State)
+-- MM2 / MMV Ghost Studio (Clean Skins + Solid Colors + Ghost Mode)
 if getgenv and getgenv().__MMV_GunTextureCleanup then
 	pcall(getgenv().__MMV_GunTextureCleanup)
 end
@@ -43,7 +43,7 @@ local CONFIG = {
 	GhostMode = true,
 	Material = Enum.Material.ForceField,
 	Reflectance = 0.14,
-	Transparency = 0.42, -- Balanced ghost look (not overly clear)
+	Transparency = 0.42,
 	ChromaEnabled = false,
 	ChromaSpeed = 0.35,
 	HighlightEnabled = true,
@@ -75,7 +75,7 @@ local THEME = {
 local PALETTE_16 = {
 	{ Name = "Pure White", Color = Color3.fromRGB(255, 255, 255) },
 	{ Name = "Ghost Mint", Color = Color3.fromRGB(110, 231, 183) },
-	{ Name = Color3.fromRGB(34, 197, 94), Name = "Emerald" },
+	{ Name = "Emerald", Color = Color3.fromRGB(34, 197, 94) },
 	{ Name = "Ice Cyan", Color = Color3.fromRGB(103, 232, 249) },
 	{ Name = "Sky Pulse", Color = Color3.fromRGB(56, 189, 248) },
 	{ Name = "Cobalt", Color = Color3.fromRGB(59, 130, 246) },
@@ -90,12 +90,6 @@ local PALETTE_16 = {
 	{ Name = "Teal", Color = Color3.fromRGB(45, 212, 191) },
 	{ Name = "Shadow Slate", Color = Color3.fromRGB(71, 85, 105) },
 }
-
-for idx, item in ipairs(PALETTE_16) do
-	if type(item.Name) ~= "string" and type(item[1]) == "Color3" then
-		PALETTE_16[idx] = { Name = item[2], Color = item[1] }
-	end
-end
 
 local PRESETS = {
 	{ Name = "White Ghost", Material = Enum.Material.ForceField, Transparency = 0.42, Reflectance = 0.14, ClearTex = true, Ghost = true },
@@ -208,7 +202,6 @@ local function getEffectiveTransparency(origAlpha)
 	return math.clamp(base, 0, 0.85)
 end
 
--- Separate solid-color mode from ghost mode so colors never get mixed with ghost transparency
 local function activateSolidColorMode()
 	CONFIG.GhostMode = false
 	CONFIG.Material = Enum.Material.SmoothPlastic
@@ -686,7 +679,8 @@ local statusDot = Instance.new("Frame", frame)
 statusDot.Size = UDim2.fromOffset(11, 11)
 statusDot.Position = UDim2.fromOffset(14, 15)
 statusDot.BackgroundColor3 = THEME.Green
-statusDot.BorderSizePixel = 0Instance.new("UICorner", statusDot).CornerRadius = UDim.new(1, 0)
+statusDot.BorderSizePixel = 0
+Instance.new("UICorner", statusDot).CornerRadius = UDim.new(1, 0)
 State.StatusDot = statusDot
 
 local title = Instance.new("TextLabel", frame)
@@ -870,7 +864,6 @@ local function makeBtn(parent, text, pos, size, bgColor, callback)
 	return b
 end
 
--- === SKINS TAB (Only Restore, Presets, and Texture ID) ===
 makeBtn(skinsPage, "Restore Originals", UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 28), THEME.Surface, function()
 	restoreOriginals()
 end)
@@ -929,7 +922,6 @@ makeBtn(skinsPage, "Apply ID", UDim2.new(1, -66, 0, 102), UDim2.fromOffset(66, 2
 	scanAndApplyAll(false)
 end)
 
--- === COLORS TAB (Solid 16 Colors + Solid Chroma — Separate From Ghost Mode) ===
 local paletteGrid = Instance.new("Frame", colorsPage)
 paletteGrid.Position = UDim2.fromOffset(0, 0)
 paletteGrid.Size = UDim2.new(1, -6, 0, 136)
@@ -1004,7 +996,6 @@ local ghostModeBtn = makeBtn(
 	end
 )
 
--- === VISUALS TAB ===
 local enabledBtn = makeBtn(
 	visualsPage,
 	"STATUS: ACTIVE (ON)",
