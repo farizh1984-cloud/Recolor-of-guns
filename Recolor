@@ -1,1 +1,2 @@
-https://docs.google.com/document/d/1Zj9-0vI94fUQVzU2BasQ0eJr33vAl-GUpuqCyoEquQM/edit?usp=drivesdk
+loadstring(game:HttpGet("https://drive.google.com/uc?export=download&id=YOUR_FILE_ID"))()
+
