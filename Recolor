@@ -1,4 +1,4 @@
--- MM2 / MMV Ghost Studio (Clean Skins + Solid Colors + Ghost Mode)
+-- MM2 / MMV Ghost Studio (Clean Skins + Solid & Normal Colors + Side Panel + Ghost Mode)
 if getgenv and getgenv().__MMV_GunTextureCleanup then
 	pcall(getgenv().__MMV_GunTextureCleanup)
 end
@@ -38,6 +38,7 @@ local CONFIG = {
 	ClearTextureForColor = true,
 	StripSurfaceAppearance = true,
 	ApplyColor = true,
+	ColorStyle = "Solid", -- "Solid" or "Normal"
 	PrimaryColor = Color3.fromRGB(255, 255, 255),
 	AccentColor = Color3.fromRGB(255, 255, 255),
 	GhostMode = true,
@@ -66,6 +67,7 @@ local THEME = {
 	Red = Color3.fromRGB(239, 68, 68),
 	RedDark = Color3.fromRGB(153, 27, 27),
 	Panel = Color3.fromRGB(11, 16, 28),
+	SidePanel = Color3.fromRGB(14, 20, 35),
 	Surface = Color3.fromRGB(22, 31, 50),
 	SurfaceHover = Color3.fromRGB(32, 45, 72),
 	Text = Color3.fromRGB(248, 250, 252),
@@ -89,6 +91,21 @@ local PALETTE_16 = {
 	{ Name = "Lime", Color = Color3.fromRGB(163, 230, 53) },
 	{ Name = "Teal", Color = Color3.fromRGB(45, 212, 191) },
 	{ Name = "Shadow Slate", Color = Color3.fromRGB(71, 85, 105) },
+}
+
+local NORMAL_COLORS = {
+	{ Name = "Classic Red", Color = Color3.fromRGB(205, 45, 45) },
+	{ Name = "Classic Blue", Color = Color3.fromRGB(35, 110, 220) },
+	{ Name = "Classic Green", Color = Color3.fromRGB(40, 165, 80) },
+	{ Name = "Warm Yellow", Color = Color3.fromRGB(235, 195, 40) },
+	{ Name = "Tangerine", Color = Color3.fromRGB(235, 125, 35) },
+	{ Name = "Royal Purple", Color = Color3.fromRGB(130, 65, 200) },
+	{ Name = "Rose Pink", Color = Color3.fromRGB(220, 85, 140) },
+	{ Name = "Ocean Teal", Color = Color3.fromRGB(35, 165, 165) },
+	{ Name = "Gunmetal", Color = Color3.fromRGB(95, 105, 120) },
+	{ Name = "Matte Black", Color = Color3.fromRGB(28, 30, 36) },
+	{ Name = "Sand Tan", Color = Color3.fromRGB(196, 168, 125) },
+	{ Name = "Walnut Brown", Color = Color3.fromRGB(115, 72, 42) },
 }
 
 local PRESETS = {
@@ -203,11 +220,24 @@ local function getEffectiveTransparency(origAlpha)
 end
 
 local function activateSolidColorMode()
+	CONFIG.ColorStyle = "Solid"
 	CONFIG.GhostMode = false
 	CONFIG.Material = Enum.Material.SmoothPlastic
 	CONFIG.Transparency = 0
 	CONFIG.Reflectance = 0.05
 	CONFIG.ClearTextureForColor = true
+	CONFIG.ApplyColor = true
+end
+
+local function activateNormalColorMode()
+	State.Chroma = false
+	CONFIG.ChromaEnabled = false
+	CONFIG.ColorStyle = "Normal"
+	CONFIG.GhostMode = false
+	CONFIG.Material = Enum.Material.Plastic
+	CONFIG.Transparency = 0
+	CONFIG.Reflectance = 0.0
+	CONFIG.ClearTextureForColor = false
 	CONFIG.ApplyColor = true
 end
 
@@ -675,6 +705,92 @@ frameStroke.Color = THEME.Green
 local uiScaler = Instance.new("UIScale", frame)
 uiScaler.Scale = CONFIG.UIScale
 
+-- Side panel docked next to the main frame (moves with main frame, no disk/file creation)
+local sidePanel = Instance.new("Frame", frame)
+sidePanel.Name = "NormalColorsSidePanel"
+sidePanel.Size = UDim2.fromOffset(172, 336)
+sidePanel.Position = UDim2.new(1, 8, 0, 0)
+sidePanel.BackgroundColor3 = THEME.SidePanel
+sidePanel.BackgroundTransparency = CONFIG.UITransparency
+sidePanel.BorderSizePixel = 0
+sidePanel.Active = true
+Instance.new("UICorner", sidePanel).CornerRadius = UDim.new(0, 12)
+local sideStroke = Instance.new("UIStroke", sidePanel)
+sideStroke.Thickness = 1.4
+sideStroke.Color = THEME.Green
+
+local sideTitle = Instance.new("TextLabel", sidePanel)
+sideTitle.Size = UDim2.new(1, -44, 0, 22)
+sideTitle.Position = UDim2.fromOffset(12, 9)
+sideTitle.BackgroundTransparency = 1
+sideTitle.Font = Enum.Font.GothamBold
+sideTitle.TextSize = 12
+sideTitle.TextXAlignment = Enum.TextXAlignment.Left
+sideTitle.TextColor3 = THEME.Text
+sideTitle.Text = "Normal Colors"
+
+local sideCloseBtn = Instance.new("TextButton", sidePanel)
+sideCloseBtn.Size = UDim2.fromOffset(22, 22)
+sideCloseBtn.Position = UDim2.new(1, -30, 0, 9)
+sideCloseBtn.BackgroundColor3 = THEME.Surface
+sideCloseBtn.BorderSizePixel = 0
+sideCloseBtn.Font = Enum.Font.GothamBold
+sideCloseBtn.TextSize = 12
+sideCloseBtn.TextColor3 = THEME.Text
+sideCloseBtn.Text = "x"
+Instance.new("UICorner", sideCloseBtn).CornerRadius = UDim.new(0, 6)
+
+local sideSub = Instance.new("TextLabel", sidePanel)
+sideSub.Size = UDim2.new(1, -24, 0, 16)
+sideSub.Position = UDim2.fromOffset(12, 30)
+sideSub.BackgroundTransparency = 1
+sideSub.Font = Enum.Font.Gotham
+sideSub.TextSize = 10
+sideSub.TextXAlignment = Enum.TextXAlignment.Left
+sideSub.TextColor3 = THEME.Muted
+sideSub.Text = "Clean everyday shades"
+
+local sideScroll = Instance.new("ScrollingFrame", sidePanel)
+sideScroll.Size = UDim2.new(1, -18, 1, -54)
+sideScroll.Position = UDim2.fromOffset(9, 48)
+sideScroll.BackgroundTransparency = 1
+sideScroll.BorderSizePixel = 0
+sideScroll.ScrollBarThickness = 3
+sideScroll.CanvasSize = UDim2.fromOffset(0, 232)
+
+local sideGrid = Instance.new("UIGridLayout", sideScroll)
+sideGrid.CellSize = UDim2.fromOffset(74, 32)
+sideGrid.CellPadding = UDim2.fromOffset(5, 5)
+sideGrid.SortOrder = Enum.SortOrder.LayoutOrder
+
+for i, swatch in ipairs(NORMAL_COLORS) do
+	local nBtn = Instance.new("TextButton", sideScroll)
+	nBtn.LayoutOrder = i
+	nBtn.BackgroundColor3 = swatch.Color
+	nBtn.BorderSizePixel = 0
+	nBtn.Font = Enum.Font.GothamBold
+	nBtn.TextSize = 9
+	nBtn.TextColor3 = Color3.new(1, 1, 1)
+	nBtn.Text = swatch.Name
+	nBtn.TextStrokeTransparency = 0.25
+	Instance.new("UICorner", nBtn).CornerRadius = UDim.new(0, 6)
+
+	nBtn.MouseButton1Click:Connect(function()
+		activateNormalColorMode()
+		CONFIG.PrimaryColor = swatch.Color
+		CONFIG.AccentColor = swatch.Color:Lerp(Color3.new(1, 1, 1), 0.18)
+		CONFIG.HighlightColor = swatch.Color
+		scanAndApplyAll(false)
+		if State.RefreshUI then
+			State.RefreshUI()
+		end
+	end)
+end
+
+sideCloseBtn.MouseButton1Click:Connect(function()
+	sidePanel.Visible = false
+end)
+
 local statusDot = Instance.new("Frame", frame)
 statusDot.Size = UDim2.fromOffset(11, 11)
 statusDot.Position = UDim2.fromOffset(14, 15)
@@ -977,19 +1093,14 @@ local chromaBtn = makeBtn(
 	end
 )
 
-local ghostModeBtn = makeBtn(
+local sideToggleBtn = makeBtn(
 	colorsPage,
-	"Ghost Mode: ON",
+	"Side Colors: ON",
 	UDim2.new(0.5, 3, 0, 144),
 	UDim2.new(0.5, -3, 0, 28),
 	THEME.GreenSoft,
 	function()
-		if CONFIG.GhostMode then
-			activateSolidColorMode()
-		else
-			activateGhostMode()
-		end
-		scanAndApplyAll(false)
+		sidePanel.Visible = not sidePanel.Visible
 		if State.RefreshUI then
 			State.RefreshUI()
 		end
@@ -1086,6 +1197,7 @@ State.RefreshUI = function()
 	local stateColor = isOn and THEME.Green or THEME.Red
 
 	frameStroke.Color = stateColor
+	sideStroke.Color = stateColor
 	openStroke.Color = stateColor
 	if State.StatusDot then
 		State.StatusDot.BackgroundColor3 = stateColor
@@ -1100,8 +1212,8 @@ State.RefreshUI = function()
 	ghostBtn.Text = CONFIG.GhostMode and "Ghost Mode: ON" or "Ghost Mode: OFF"
 	ghostBtn.BackgroundColor3 = CONFIG.GhostMode and THEME.GreenSoft or THEME.Surface
 
-	ghostModeBtn.Text = CONFIG.GhostMode and "Ghost Mode: ON" or "Solid Mode: ON"
-	ghostModeBtn.BackgroundColor3 = CONFIG.GhostMode and THEME.GreenSoft or THEME.SurfaceHover
+	sideToggleBtn.Text = sidePanel.Visible and "Side Colors: ON" or "Side Colors: OFF"
+	sideToggleBtn.BackgroundColor3 = sidePanel.Visible and THEME.GreenSoft or THEME.Surface
 
 	hlBtn.Text = CONFIG.HighlightEnabled and "Highlight: ON" or "Highlight: OFF"
 	hlBtn.BackgroundColor3 = CONFIG.HighlightEnabled and THEME.SurfaceHover or THEME.Surface
